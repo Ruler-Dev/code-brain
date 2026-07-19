@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Brain"
+  short_description: "Ingest and retrieve repository knowledge safely"
+  default_prompt: "Use Code-Brain to ingest, index, lint, update, and retrieve provenance-bound code knowledge with minimal context."

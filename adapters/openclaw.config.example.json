@@ -1,0 +1,56 @@
+{
+  "mcp": {
+    "servers": {
+      "codebrain_read": {
+        "command": "/absolute/path/to/code-brain",
+        "args": [
+          "mcp",
+          "--brain",
+          "/absolute/path/to/code-brain-state",
+          "--profile",
+          "read"
+        ],
+        "enabled": true,
+        "timeout": 30,
+        "connectTimeout": 10,
+        "supportsParallelToolCalls": true,
+        "toolFilter": {
+          "include": [
+            "codebrain_stats",
+            "codebrain_sources",
+            "codebrain_query",
+            "codebrain_read_chunk",
+            "codebrain_original_by_hash",
+            "resources_list",
+            "resources_read"
+          ]
+        }
+      },
+      "codebrain_admin": {
+        "command": "/absolute/path/to/code-brain",
+        "args": [
+          "mcp",
+          "--brain",
+          "/absolute/path/to/code-brain-state",
+          "--profile",
+          "admin",
+          "--allow-root",
+          "/absolute/path/to/local-repositories"
+        ],
+        "enabled": false,
+        "timeout": 600,
+        "connectTimeout": 10,
+        "supportsParallelToolCalls": false,
+        "toolFilter": {
+          "include": [
+            "codebrain_ingest_path",
+            "codebrain_ingest_git",
+            "codebrain_update",
+            "codebrain_lint",
+            "codebrain_build_wiki"
+          ]
+        }
+      }
+    }
+  }
+}

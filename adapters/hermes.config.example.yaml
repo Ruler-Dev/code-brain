@@ -1,0 +1,55 @@
+# Merge this block into ~/.hermes/config.yaml and replace every absolute path.
+mcp_servers:
+  codebrain_read:
+    command: "/absolute/path/to/code-brain"
+    args:
+      - "mcp"
+      - "--brain"
+      - "/absolute/path/to/code-brain-state"
+      - "--profile"
+      - "read"
+    enabled: true
+    timeout: 30
+    connect_timeout: 10
+    idle_timeout_seconds: 900
+    max_lifetime_seconds: 86400
+    supports_parallel_tool_calls: true
+    tools:
+      include:
+        - codebrain_stats
+        - codebrain_sources
+        - codebrain_query
+        - codebrain_read_chunk
+        - codebrain_original_by_hash
+      resources: true
+      prompts: false
+    sampling:
+      enabled: false
+
+  codebrain_admin:
+    command: "/absolute/path/to/code-brain"
+    args:
+      - "mcp"
+      - "--brain"
+      - "/absolute/path/to/code-brain-state"
+      - "--profile"
+      - "admin"
+      - "--allow-root"
+      - "/absolute/path/to/local-repositories"
+    enabled: false
+    timeout: 600
+    connect_timeout: 10
+    idle_timeout_seconds: 300
+    max_lifetime_seconds: 3600
+    supports_parallel_tool_calls: false
+    tools:
+      include:
+        - codebrain_ingest_path
+        - codebrain_ingest_git
+        - codebrain_update
+        - codebrain_lint
+        - codebrain_build_wiki
+      resources: false
+      prompts: false
+    sampling:
+      enabled: false

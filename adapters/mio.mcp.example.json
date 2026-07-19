@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "servers": [
+    {
+      "name": "codebrain-read",
+      "transport": "stdio",
+      "command": [
+        "/absolute/path/to/code-brain",
+        "mcp",
+        "--brain",
+        "/absolute/path/to/code-brain-state",
+        "--profile",
+        "read"
+      ],
+      "enabled": true,
+      "timeout_s": 30,
+      "max_output_bytes": 4194304,
+      "permissions": ["process", "read", "filesystem_read"],
+      "description": "Local read-only Code-Brain retrieval and provenance tools.",
+      "source": "https://github.com/Ruler-Dev/code-brain"
+    },
+    {
+      "name": "codebrain-admin",
+      "transport": "stdio",
+      "command": [
+        "/absolute/path/to/code-brain",
+        "mcp",
+        "--brain",
+        "/absolute/path/to/code-brain-state",
+        "--profile",
+        "admin",
+        "--allow-root",
+        "/absolute/path/to/local-repositories"
+      ],
+      "enabled": false,
+      "timeout_s": 600,
+      "max_output_bytes": 8388608,
+      "permissions": [
+        "process",
+        "read",
+        "write",
+        "network",
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "description": "Operator-only Code-Brain ingestion, update, lint, and wiki tools.",
+      "source": "https://github.com/Ruler-Dev/code-brain"
+    }
+  ]
+}
