@@ -323,7 +323,7 @@ class CodeBrainRequestHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             message = " ".join(str(error).split())[:240] or "Invalid request."
             self._send_error(HTTPStatus.BAD_REQUEST, "invalid_request", message)
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as error:  # pragma: no cover - defensive HTTP boundary
             self.log_error("request failed: %s", type(error).__name__)
@@ -656,19 +656,25 @@ class CodeBrainRequestHandler(BaseHTTPRequestHandler):
         *,
         cache_control: str,
     ) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache_control)
-        self.send_header("Content-Security-Policy", self._content_security_policy())
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("Content-Security-Policy", self._content_security_policy())
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionError, TimeoutError):
+            # Browsers may abandon speculative or automatic requests before a
+            # small error response is written. That is a normal disconnect,
+            # not an application failure worth a server traceback.
+            self.close_connection = True
 
     @staticmethod
     def _content_security_policy() -> str:

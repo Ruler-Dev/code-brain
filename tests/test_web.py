@@ -5,13 +5,15 @@ import json
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from code_brain import Brain
-from code_brain.web import GitIngestRequest, WebConfig, create_server
+from code_brain.web import CodeBrainRequestHandler, GitIngestRequest, WebConfig, create_server
 
 TOKEN = "csrf-test-token-which-is-longer-than-thirty-two-characters"
 
@@ -339,3 +341,33 @@ def test_static_ui_uses_text_nodes_for_untrusted_results(tmp_path: Path) -> None
         assert b"insertAdjacentHTML" not in script
         assert b"document.write" not in script
         assert b"eval(" not in script
+
+
+@pytest.mark.parametrize(
+    "disconnect_error",
+    [BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError],
+)
+@pytest.mark.parametrize("disconnect_stage", ["headers", "body"])
+def test_disconnected_client_does_not_escape_response_writer(
+    disconnect_error: type[OSError],
+    disconnect_stage: str,
+) -> None:
+    handler = object.__new__(CodeBrainRequestHandler)
+    handler.close_connection = False
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.wfile = Mock()
+    if disconnect_stage == "headers":
+        handler.end_headers.side_effect = disconnect_error
+    else:
+        handler.wfile.write.side_effect = disconnect_error
+
+    handler._send_bytes(
+        HTTPStatus.NOT_FOUND,
+        b'{"ok":false}',
+        "application/json; charset=utf-8",
+        cache_control="no-store",
+    )
+
+    assert handler.close_connection is True
