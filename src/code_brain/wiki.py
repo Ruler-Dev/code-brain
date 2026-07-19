@@ -12,6 +12,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
+from .ontology import controlled_vocabulary
 from .store import BrainStore
 
 
@@ -51,6 +52,14 @@ class WikiBuilder:
 
     def build(self) -> dict[str, int]:
         files = self.store.file_rows()
+        insight_rows = self.store.insight_summary_rows()
+        insight_summary = {
+            (str(row["axis"]), str(row["value"])): (
+                int(row["count"]),
+                float(row["average_confidence"]),
+            )
+            for row in insight_rows
+        }
         languages: dict[str, list[object]] = defaultdict(list)
         sectors: dict[str, list[object]] = defaultdict(list)
         facets: dict[str, list[object]] = defaultdict(list)
@@ -105,6 +114,38 @@ class WikiBuilder:
                     _write_atomic(staging / target, "\n".join(body))
                     generated += 1
                 index_lines.append("")
+            index_lines.extend(
+                [
+                    "## Insights",
+                    "",
+                    "Evidence-backed deterministic observations; these are not assessments.",
+                    "",
+                ]
+            )
+            for axis, values in controlled_vocabulary().items():
+                target = f"insights/{_slug(axis)}.md"
+                total = sum(insight_summary.get((axis, value), (0, 0.0))[0] for value in values)
+                index_lines.append(
+                    f'- <a href="{target}">{_safe_html(axis)}</a> — {total} observations'
+                )
+                body = [
+                    f"<h1>{_safe_html(axis)}</h1>",
+                    "",
+                    "Controlled values in this axis. Counts and confidence reflect matched "
+                    "evidence, not an assessment of a repository or file.",
+                    "",
+                ]
+                for value in values:
+                    count, average = insight_summary.get((axis, value), (0, 0.0))
+                    confidence = f"{average:.3f}" if count else "n/a"
+                    body.append(
+                        f"- <code>{_safe_html(value)}</code> — {count} observations; "
+                        f"average evidence confidence {confidence}"
+                    )
+                body.append("")
+                _write_atomic(staging / target, "\n".join(body))
+                generated += 1
+            index_lines.append("")
             _write_atomic(staging / "README.md", "\n".join(index_lines))
             if self.store.paths.wiki.is_symlink():
                 raise RuntimeError("wiki path must not be a symlink")
@@ -124,4 +165,8 @@ class WikiBuilder:
                 shutil.rmtree(staging)
             if backup.exists() and self.store.paths.wiki.exists():
                 shutil.rmtree(backup)
-        return {"pages": generated + 1, "files": len(files), "categories": len(sections)}
+        return {
+            "pages": generated + 1,
+            "files": len(files),
+            "categories": len(sections) + 1,
+        }

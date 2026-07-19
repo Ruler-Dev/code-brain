@@ -1,4 +1,4 @@
-from code_brain.chunking import chunk_text
+from code_brain.chunking import MAX_CHUNK_CHARS, chunk_text
 from code_brain.languages import classify_facets, classify_sector, detect_language
 
 
@@ -15,3 +15,12 @@ def test_taxonomy_detects_threejs_game_frontend() -> None:
     assert "implementation" in classify_facets("src/game.ts", text)
     assert detect_language(__import__("pathlib").Path("game.ts")) == "typescript"
     assert detect_language(__import__("pathlib").Path("README")) == "markdown"
+
+
+def test_single_long_line_is_split_into_bounded_search_chunks() -> None:
+    chunks = chunk_text("token" * 20_000, "text")
+
+    assert len(chunks) > 1
+    assert all(len(chunk.text) <= MAX_CHUNK_CHARS for chunk in chunks)
+    assert all((chunk.start_line, chunk.end_line) == (1, 1) for chunk in chunks)
+    assert all(chunk.kind == "window-part" for chunk in chunks)

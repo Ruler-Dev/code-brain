@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Code-Brain</title>
+  <desc id="desc">A violet brain-shaped circuit surrounding a cyan code prompt.</desc>
+  <defs>
+    <linearGradient id="surface" x1="68" y1="48" x2="448" y2="468" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#17142E"/>
+      <stop offset="1" stop-color="#090B18"/>
+    </linearGradient>
+    <linearGradient id="signal" x1="104" y1="102" x2="414" y2="418" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A78BFA"/>
+      <stop offset="0.52" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#surface)" stroke="#2E2A54" stroke-width="8"/>
+  <path d="M244 128c-28-34-89-22-93 24-39 2-55 51-26 76-31 31-10 83 31 87-7 50 54 73 88 39V128Zm24 0c28-34 89-22 93 24 39 2 55 51 26 76 31 31 10 83-31 87 7 50-54 73-88 39V128Z" fill="none" stroke="url(#signal)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#22D3EE" filter="url(#glow)">
+    <circle cx="151" cy="153" r="7"/><circle cx="125" cy="228" r="7"/><circle cx="157" cy="315" r="7"/>
+    <circle cx="361" cy="153" r="7"/><circle cx="387" cy="228" r="7"/><circle cx="355" cy="315" r="7"/>
+  </g>
+  <path d="m205 225-39 31 39 31M307 225l39 31-39 31M279 202l-45 108" fill="none" stroke="#F8FAFC" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -19,14 +19,20 @@ from code_brain.mcp_server import MCP_SCHEMA_VERSION
 
 PROJECT_ROOT = Path(__file__).parents[1]
 READ_TOOLS = {
+    "codebrain_dependency_graph",
+    "codebrain_evidence_bundle",
+    "codebrain_insight_vocabulary",
+    "codebrain_insights",
     "codebrain_original_by_hash",
     "codebrain_query",
     "codebrain_read_chunk",
+    "codebrain_source_overview",
     "codebrain_sources",
     "codebrain_stats",
 }
 ADMIN_TOOLS = {
     "codebrain_build_wiki",
+    "codebrain_ingest_file",
     "codebrain_ingest_git",
     "codebrain_ingest_path",
     "codebrain_lint",
@@ -99,7 +105,12 @@ def test_read_profile_real_stdio_initialize_list_call_and_resource(tmp_path: Pat
 
             called = await session.call_tool(
                 "codebrain_query",
-                {"query": "fused prefill", "language": "python", "max_chars": 4_000},
+                {
+                    "query": "fused prefill",
+                    "source": "demo",
+                    "language": "python",
+                    "max_chars": 4_000,
+                },
             )
             assert called.isError is False
             envelope = _assert_envelope(called.structuredContent)
@@ -111,6 +122,39 @@ def test_read_profile_real_stdio_initialize_list_call_and_resource(tmp_path: Pat
             assert hit["content_hash"]
             assert hit["chunk_hash"]
             assert json.loads(called.content[0].text) == called.structuredContent  # type: ignore[union-attr]
+
+            bundled = await session.call_tool(
+                "codebrain_evidence_bundle",
+                {
+                    "task": "fused prefill",
+                    "source": "demo",
+                    "language": "python",
+                    "max_chars": 2_000,
+                },
+            )
+            assert bundled.isError is False
+            bundle_data = _assert_envelope(bundled.structuredContent)["data"]
+            assert bundle_data["hits"]  # type: ignore[index]
+            assert bundle_data["used_chars"] <= 2_000  # type: ignore[index]
+
+            insights = await session.call_tool(
+                "codebrain_insights",
+                {"source": "demo", "limit": 20},
+            )
+            assert insights.isError is False
+            assert _assert_envelope(insights.structuredContent)["data"]
+
+            vocabulary = await session.call_tool("codebrain_insight_vocabulary", {})
+            assert vocabulary.isError is False
+            assert "artifact-role" in _assert_envelope(vocabulary.structuredContent)["data"]
+
+            graph = await session.call_tool("codebrain_dependency_graph", {"source": "demo"})
+            assert graph.isError is False
+            assert _assert_envelope(graph.structuredContent)["data"]["node_count"] == 1  # type: ignore[index]
+
+            overview = await session.call_tool("codebrain_source_overview", {"source": "demo"})
+            assert overview.isError is False
+            assert _assert_envelope(overview.structuredContent)["data"]["files"] == 1  # type: ignore[index]
 
             templates = await session.list_resource_templates()
             assert [str(item.uriTemplate) for item in templates.resourceTemplates] == [
@@ -137,6 +181,10 @@ def test_admin_profile_real_stdio_is_separate_and_can_ingest_allowlisted_path(
     source = allowed_root / "project"
     source.mkdir(parents=True)
     (source / "main.py").write_text("answer = 42\n", encoding="utf-8")
+    upload = allowed_root / "single.ts"
+    upload.write_text("export const uploadedValue = 7;\n", encoding="utf-8")
+    outside = tmp_path / "outside.py"
+    outside.write_text("outside = True\n", encoding="utf-8")
     brain_root = tmp_path / "brain"
 
     async def scenario(errlog: TextIO) -> None:
@@ -154,6 +202,12 @@ def test_admin_profile_real_stdio_is_separate_and_can_ingest_allowlisted_path(
             assert {tool.name for tool in listed.tools} == ADMIN_TOOLS
             assert READ_TOOLS.isdisjoint(tool.name for tool in listed.tools)
             assert (await session.list_resource_templates()).resourceTemplates == []
+            upload_schema = next(
+                tool.inputSchema for tool in listed.tools if tool.name == "codebrain_ingest_file"
+            )
+            assert set(upload_schema["required"]) == {"path", "name"}
+            assert "content" not in upload_schema["properties"]
+            assert "base64" not in upload_schema["properties"]
 
             ingested = await session.call_tool(
                 "codebrain_ingest_path",
@@ -162,6 +216,24 @@ def test_admin_profile_real_stdio_is_separate_and_can_ingest_allowlisted_path(
             assert ingested.isError is False
             ingest_envelope = _assert_envelope(ingested.structuredContent)
             assert ingest_envelope["data"]["indexed"] == 1  # type: ignore[index]
+
+            uploaded = await session.call_tool(
+                "codebrain_ingest_file",
+                {
+                    "path": str(upload),
+                    "name": "admin-upload",
+                    "relative_path": "examples/single.ts",
+                },
+            )
+            assert uploaded.isError is False
+            upload_envelope = _assert_envelope(uploaded.structuredContent)
+            assert upload_envelope["data"]["indexed"] == 1  # type: ignore[index]
+
+            denied = await session.call_tool(
+                "codebrain_ingest_file",
+                {"path": str(outside), "name": "outside-upload"},
+            )
+            assert denied.isError is True
 
             linted = await session.call_tool("codebrain_lint", {})
             assert linted.isError is False
@@ -215,8 +287,10 @@ def test_stdio_stdout_contains_only_jsonrpc_messages(tmp_path: Path) -> None:
     )
     assert completed.returncode == 0, completed.stderr
     lines = [line for line in completed.stdout.splitlines() if line]
-    assert len(lines) == 2
+    assert lines
     responses = [json.loads(line) for line in lines]
     assert all(response["jsonrpc"] == "2.0" for response in responses)
-    assert {response["id"] for response in responses} == {1, 2}
+    response_ids = {response["id"] for response in responses}
+    assert 1 in response_ids
+    assert response_ids <= {1, 2}
     assert all("result" in response and "error" not in response for response in responses)

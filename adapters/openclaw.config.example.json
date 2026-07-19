@@ -19,6 +19,11 @@
             "codebrain_stats",
             "codebrain_sources",
             "codebrain_query",
+            "codebrain_evidence_bundle",
+            "codebrain_insights",
+            "codebrain_insight_vocabulary",
+            "codebrain_dependency_graph",
+            "codebrain_source_overview",
             "codebrain_read_chunk",
             "codebrain_original_by_hash",
             "resources_list",
@@ -44,6 +49,7 @@
         "toolFilter": {
           "include": [
             "codebrain_ingest_path",
+            "codebrain_ingest_file",
             "codebrain_ingest_git",
             "codebrain_update",
             "codebrain_lint",

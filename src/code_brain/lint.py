@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from .ontology import insight_errors, insight_from_row
 from .store import BrainStore, _lexical_expansion
 
 
@@ -110,6 +111,35 @@ def lint_store(store: BrainStore) -> dict[str, Any]:
                     path,
                 )
             )
+    for row in store.insight_integrity_rows():
+        path = str(row["relative_path"])
+        try:
+            insight = insight_from_row(row)
+        except (TypeError, ValueError) as error:
+            issues.append(
+                LintIssue(
+                    "insight-evidence-json",
+                    f"insight {row['id']} has invalid evidence: {error}",
+                    path,
+                )
+            )
+            continue
+        for error in insight_errors(insight, line_count=int(row["line_count"])):
+            issues.append(
+                LintIssue(
+                    f"insight-{error}",
+                    f"insight {row['id']} failed ontology validation: {error}",
+                    path,
+                )
+            )
+    for row in store.files_missing_current_insights():
+        issues.append(
+            LintIssue(
+                "insight-missing",
+                f"current-index file {row['id']} has no ontology insights",
+                str(row["relative_path"]),
+            )
+        )
     return {
         "ok": not issues,
         "issue_count": len(issues),

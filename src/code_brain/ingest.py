@@ -13,11 +13,15 @@ from .languages import (
     estimate_complexity,
 )
 from .models import FileRecord, IngestReport
+from .ontology import extract_insights
 from .store import INDEX_FORMAT_VERSION, BrainStore
 
 DEFAULT_MAX_FILE_BYTES = 2_000_000
 DEFAULT_MAX_FILES = 100_000
 DEFAULT_MAX_TOTAL_BYTES = 2_000_000_000
+MAX_FILE_BYTES = 64 * 1024 * 1024
+MAX_FILES = 1_000_000
+MAX_TOTAL_BYTES = 64 * 1024 * 1024 * 1024
 
 DEFAULT_IGNORED_DIRECTORIES = frozenset(
     {
@@ -87,12 +91,15 @@ class RepositoryIngester:
         max_files: int = DEFAULT_MAX_FILES,
         max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
     ):
-        if max_file_bytes < 1:
-            raise ValueError("max_file_bytes must be positive")
-        if max_files < 1:
-            raise ValueError("max_files must be positive")
-        if max_total_bytes < 1:
-            raise ValueError("max_total_bytes must be positive")
+        for label, value, maximum in (
+            ("max_file_bytes", max_file_bytes, MAX_FILE_BYTES),
+            ("max_files", max_files, MAX_FILES),
+            ("max_total_bytes", max_total_bytes, MAX_TOTAL_BYTES),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise TypeError(f"{label} must be an integer")
+            if not 1 <= value <= maximum:
+                raise ValueError(f"{label} must be between 1 and {maximum}")
         self.store = store
         self.max_file_bytes = max_file_bytes
         self.max_files = max_files
@@ -149,11 +156,18 @@ class RepositoryIngester:
 
     @staticmethod
     def _validate_source_name(name: str) -> str:
-        if not name or len(name) > 200:
+        if not isinstance(name, str):
+            raise TypeError("source name must be a string")
+        normalized = unicodedata.normalize("NFC", name)
+        if not normalized or len(normalized) > 200:
             raise ValueError("source name must contain 1-200 characters")
-        if any(unicodedata.category(character).startswith("C") for character in name):
+        if normalized != normalized.strip():
+            raise ValueError("source name must not have leading or trailing whitespace")
+        if normalized in {".", ".."} or "/" in normalized or "\\" in normalized:
+            raise ValueError("source name must not contain path syntax")
+        if any(unicodedata.category(character).startswith("C") for character in normalized):
             raise ValueError("source name must not contain control characters")
-        return name
+        return normalized
 
     @staticmethod
     def _digest_file(path: Path) -> str:
@@ -249,6 +263,7 @@ class RepositoryIngester:
                     content=content,
                     content_hash=content_hash,
                     line_count=line_count,
+                    insights=extract_insights(relative, language, content),
                     chunks=file_chunks,
                 )
                 self.store.upsert_file(source_id, record, db=db)

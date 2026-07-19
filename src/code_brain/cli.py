@@ -58,6 +58,23 @@ def _parser() -> argparse.ArgumentParser:
     ingest.add_argument("--max-total-bytes", type=int, default=2_000_000_000)
     ingest.add_argument("--force", action="store_true")
 
+    ingest_file = subcommands.add_parser(
+        "ingest-file", help="copy and index one file as a portable managed source"
+    )
+    _add_brain_argument(ingest_file)
+    ingest_file.add_argument("path")
+    ingest_file.add_argument("--name", required=True, help="stable logical source name")
+    ingest_file.add_argument(
+        "--relative-path",
+        help="portable path stored inside the source (default: input filename)",
+    )
+    ingest_file.add_argument("--max-file-bytes", type=int, default=2_000_000)
+    ingest_file.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="explicitly replace an existing managed source with this file",
+    )
+
     ingest_git = subcommands.add_parser(
         "ingest-git", help="clone through the sandboxed Bash worker, then ingest"
     )
@@ -79,12 +96,60 @@ def _parser() -> argparse.ArgumentParser:
     query = subcommands.add_parser("query", help="retrieve compact, provenance-bound chunks")
     _add_brain_argument(query)
     query.add_argument("query")
+    query.add_argument("--source")
     query.add_argument("--language")
     query.add_argument("--sector")
     query.add_argument("--facet")
     query.add_argument("--limit", type=int, default=8)
     query.add_argument("--max-chars", type=int, default=12_000)
     query.add_argument("--json", action="store_true")
+
+    evidence = subcommands.add_parser(
+        "evidence", help="retrieve a diversified task evidence bundle"
+    )
+    _add_brain_argument(evidence)
+    evidence.add_argument("task")
+    evidence.add_argument("--source")
+    evidence.add_argument("--language")
+    evidence.add_argument("--sector")
+    evidence.add_argument("--limit", type=int, default=12)
+    evidence.add_argument("--max-chars", type=int, default=12_000)
+    evidence.add_argument("--per-family-candidates", type=int, default=4)
+
+    graph = subcommands.add_parser("graph", help="extract a passive dependency-signal graph")
+    _add_brain_argument(graph)
+    graph.add_argument("--source")
+    graph.add_argument("--max-files", type=int, default=20_000)
+    graph.add_argument("--max-edges", type=int, default=200_000)
+    graph.add_argument("--max-scan-bytes", type=int, default=20_000_000)
+
+    overview = subcommands.add_parser(
+        "overview", help="summarize one source and its architecture signals"
+    )
+    _add_brain_argument(overview)
+    overview.add_argument("source")
+    overview.add_argument("--hub-limit", type=int, default=12)
+    overview.add_argument("--dependency-limit", type=int, default=40)
+    overview.add_argument("--max-files", type=int, default=20_000)
+    overview.add_argument("--max-edges", type=int, default=200_000)
+    overview.add_argument("--max-scan-bytes", type=int, default=20_000_000)
+
+    insights = subcommands.add_parser(
+        "insights", help="list evidence-backed controlled-vocabulary observations"
+    )
+    _add_brain_argument(insights)
+    insights.add_argument("--source")
+    insights.add_argument("--path")
+    insights.add_argument("--language")
+    insights.add_argument("--axis")
+    insights.add_argument("--value")
+    insights.add_argument("--min-confidence", type=float, default=0.0)
+    insights.add_argument("--limit", type=int, default=1_000)
+
+    vocabulary = subcommands.add_parser(
+        "vocabulary", help="show the versioned Code Knowledge Ontology vocabulary"
+    )
+    _add_brain_argument(vocabulary)
 
     show = subcommands.add_parser("show", help="show one indexed chunk by numeric ID")
     _add_brain_argument(show)
@@ -147,6 +212,11 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         help="local source root allowed for admin ingest; repeatable",
     )
+
+    web = subcommands.add_parser("web", help="serve the secure loopback-only web UI")
+    _add_brain_argument(web)
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8765)
     return parser
 
 
@@ -201,6 +271,10 @@ def _run(args: argparse.Namespace) -> int:
             allow_roots=tuple(args.allow_root),
         )
         return 0
+    if args.command == "web":
+        from .web import main as web_main
+
+        return web_main(["--brain", args.brain, "--host", args.host, "--port", str(args.port)])
 
     brain = Brain(args.brain)
     if args.command == "ingest":
@@ -211,6 +285,16 @@ def _run(args: argparse.Namespace) -> int:
             max_files=args.max_files,
             max_total_bytes=args.max_total_bytes,
             force=args.force,
+        )
+        _json(report.as_dict())
+        return 0
+    if args.command == "ingest-file":
+        report = brain.ingest_file(
+            args.path,
+            name=args.name,
+            relative_path=args.relative_path,
+            max_file_bytes=args.max_file_bytes,
+            overwrite=args.overwrite,
         )
         _json(report.as_dict())
         return 0
@@ -243,6 +327,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "query":
         hits = brain.query(
             args.query,
+            source=args.source,
             language=args.language,
             sector=args.sector,
             facet=args.facet,
@@ -253,6 +338,60 @@ def _run(args: argparse.Namespace) -> int:
             _json([hit.as_dict() for hit in hits])
         else:
             _print_hits(hits)
+        return 0
+    if args.command == "evidence":
+        _json(
+            brain.evidence_bundle(
+                args.task,
+                source=args.source,
+                language=args.language,
+                sector=args.sector,
+                limit=args.limit,
+                max_chars=args.max_chars,
+                per_family_candidates=args.per_family_candidates,
+            ).as_dict()
+        )
+        return 0
+    if args.command == "graph":
+        _json(
+            brain.dependency_graph(
+                source=args.source,
+                max_files=args.max_files,
+                max_edges=args.max_edges,
+                max_scan_bytes=args.max_scan_bytes,
+            ).as_dict()
+        )
+        return 0
+    if args.command == "overview":
+        _json(
+            brain.source_overview(
+                args.source,
+                hub_limit=args.hub_limit,
+                dependency_limit=args.dependency_limit,
+                max_files=args.max_files,
+                max_edges=args.max_edges,
+                max_scan_bytes=args.max_scan_bytes,
+            ).as_dict()
+        )
+        return 0
+    if args.command == "insights":
+        _json(
+            [
+                insight.as_dict()
+                for insight in brain.insights(
+                    source=args.source,
+                    path=args.path,
+                    language=args.language,
+                    axis=args.axis,
+                    value=args.value,
+                    min_confidence=args.min_confidence,
+                    limit=args.limit,
+                )
+            ]
+        )
+        return 0
+    if args.command == "vocabulary":
+        _json(brain.insight_vocabulary())
         return 0
     if args.command == "show":
         hit = brain.store.chunk_by_id(args.chunk_id)

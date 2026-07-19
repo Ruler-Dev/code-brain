@@ -26,10 +26,10 @@ code-brain mcp --brain /absolute/path/to/code-brain-state --profile admin \
   --allow-root /absolute/path/to/local-repositories
 ```
 
-`read` is the default profile. `--allow-root` is repeatable and is used only by
-the admin profile's local-path ingestion tool. Use the absolute console-script
-path in harness configuration so a different `PATH` cannot select another
-executable. On Windows this is normally the virtual environment's
+`read` is the default profile. `--allow-root` is repeatable and constrains both
+admin tools that accept a host-local path: tree ingestion and single-file
+upload. Use the absolute console-script path in harness configuration so a
+different `PATH` cannot select another executable. On Windows this is normally the virtual environment's
 `Scripts\\code-brain.exe`; on POSIX it is normally `bin/code-brain`.
 
 The stdio process writes protocol frames to stdout. Human logs and diagnostics
@@ -55,6 +55,11 @@ worker failures are MCP tool errors rather than successful envelopes with
 | `codebrain_stats` | Return corpus counts and schema/index versions. |
 | `codebrain_sources` | Return source identities, revisions, manifests, and ingestion policy. |
 | `codebrain_query` | Retrieve bounded chunks, optionally filtered by language, sector, and facet. |
+| `codebrain_evidence_bundle` | Round-robin task evidence across relevance, implementation, tests, docs, and task-conditioned families under one context budget; accepts an optional source scope. |
+| `codebrain_insights` | Filter evidence-backed controlled ontology observations by source, path, language, axis, value, and confidence. |
+| `codebrain_insight_vocabulary` | Return the exact controlled values accepted by ontology filters. |
+| `codebrain_dependency_graph` | Extract a resource-bounded, passive dependency-signal graph with revision/hash provenance and explicit omissions. |
+| `codebrain_source_overview` | Summarize one source's ontology roles, entrypoints, dependency hubs, external signals, and graph completeness. |
 | `codebrain_read_chunk` | Read a current chunk by numeric ID. Durable attribution remains its hash and provenance, not the row ID. |
 | `codebrain_original_by_hash` | Read a bounded line range from one immutable original object. |
 
@@ -62,16 +67,19 @@ The read server also exposes the resource template
 `codebrain://chunk/{chunk_id}`. Harnesses that project MCP resources into tools
 may therefore add their own resource-list/resource-read utility names.
 
-Query and read results preserve source URI, revision, path, line range,
+Query, evidence, graph, insight, and read results preserve source URI, revision, path, line range,
 language, symbol, kind, content hash, chunk hash, facets, retrieval score, and
-truncation metadata where applicable. `limit` and `max_chars` remain caller
-budgets, not suggestions.
+truncation metadata where applicable. Read-profile output ceilings remain
+server-enforced even if a caller supplies larger values. A graph reports
+`complete=false` and typed omissions when its file, token, or global byte
+budget prevents a scan; absence of an edge is not evidence when incomplete.
 
 ## Implemented admin profile
 
 | MCP tool | Purpose | Important boundary |
 |---|---|---|
 | `codebrain_ingest_path` | Ingest or incrementally re-index a local tree. | The resolved path must be below a startup `--allow-root`; repository code is never executed. |
+| `codebrain_ingest_file` | Copy one regular UTF-8 file into a portable, brain-managed source and index it. | Accepts an allow-listed local path, never a body/base64 payload; source name and relative path are validated and replacement requires `overwrite=true`. |
 | `codebrain_ingest_git` | Clone and ingest a public HTTPS repository. | Clone runs through `SandboxedBashWorker`; unsafe or unavailable isolation fails closed. |
 | `codebrain_update` | Incrementally update every registered local checkout. | Synchronous operation over current registered roots. |
 | `codebrain_lint` | Validate database, FTS, object, chunk, range, and hash integrity. | Does not repair data. |
@@ -107,6 +115,14 @@ unsandboxed subprocess fallback.
 The outer harness must still enforce its own process, filesystem, write, and
 network policy. Hermes/OpenClaw environment filtering and Mio's stdio
 confinement complement the inner worker; none of them replace it.
+
+Single-file upload does not invoke this worker or any subprocess. It opens a
+regular local file below an MCP allow-root, rejects symlink/junction traversal,
+enforces the requested byte ceiling while copying (with a 64 MiB hard maximum),
+validates UTF-8, and activates a private
+managed snapshot below the brain. Each upload is a one-file source with a
+brain-relative root and stable URI, so `codebrain_update` remains portable when
+the complete brain directory moves to another supported operating system.
 
 ## Mio
 
@@ -232,6 +248,8 @@ Use these checks before claiming an adapter works:
 - check read filtering, Unicode paths, missing arguments, unknown chunks,
   bounded `max_chars`, and a malicious-text fixture;
 - confirm a local path outside `--allow-root` is denied;
+- confirm single-file upload rejects symlinks/junctions, binary data, oversized
+  files, traversal/device paths, and replacement without `overwrite=true`;
 - confirm Git ingestion fails when no safe sandbox backend is available;
 - run concurrent read calls only against the read profile;
 - run `codebrain_lint` after ingestion before relying on the corpus;

@@ -68,6 +68,28 @@ SPECIAL_FILES = {
     "justfile": "just",
 }
 
+NON_EXECUTABLE_LANGUAGES = frozenset(
+    {
+        "cmake",
+        "css",
+        "dockerfile",
+        "html",
+        "json",
+        "just",
+        "makefile",
+        "markdown",
+        "protobuf",
+        "rst",
+        "scss",
+        "sql",
+        "text",
+        "toml",
+        "xml",
+        "yaml",
+    }
+)
+EXECUTABLE_LANGUAGES = frozenset(EXTENSIONS.values()) - NON_EXECUTABLE_LANGUAGES
+
 BRANCH_PATTERN = re.compile(
     r"\b(if|elif|else|for|while|case|catch|except|when|match|switch|&&|\|\|)\b"
 )

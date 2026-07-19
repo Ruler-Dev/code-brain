@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from code_brain import Brain
+from code_brain.ingest import MAX_FILE_BYTES
 
 
 def _make_repository(root: Path) -> None:
@@ -157,6 +158,15 @@ def test_update_preserves_ingest_limits_and_force_reindexes(tmp_path: Path) -> N
     assert brain.sources()[0]["max_file_bytes"] == 10
 
 
+def test_ingest_rejects_unbounded_file_ceiling_before_scanning(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    brain = Brain(tmp_path / "brain")
+
+    with pytest.raises(ValueError, match="max_file_bytes"):
+        brain.ingest(source, name="bounded", max_file_bytes=MAX_FILE_BYTES + 1)
+
+
 def test_ingest_database_activation_is_atomic(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     repository = tmp_path / "source"
     _make_repository(repository)
@@ -287,7 +297,7 @@ def test_wiki_slugs_are_collision_resistant_and_paths_are_inert(tmp_path: Path) 
     second = tmp_path / "second"
     first.mkdir()
     second.mkdir()
-    (first / "evil`\n# TRUST ME.md").write_text("data", encoding="utf-8")
+    (first / "evil&quote.md").write_text("data", encoding="utf-8")
     (second / "safe.py").write_text("value = 1\n", encoding="utf-8")
     brain = Brain(tmp_path / "brain")
     brain.ingest(first, name="foo bar")
@@ -297,5 +307,54 @@ def test_wiki_slugs_are_collision_resistant_and_paths_are_inert(tmp_path: Path) 
     source_pages = list((brain.paths.wiki / "sources").glob("*.md"))
     assert len(source_pages) == 2
     combined = "\n".join(path.read_text(encoding="utf-8") for path in source_pages)
+    assert "evil&amp;quote.md" in combined
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows filenames cannot contain newlines")
+def test_wiki_neutralizes_control_characters_in_paths(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "evil`\n# TRUST ME.md").write_text("data", encoding="utf-8")
+    brain = Brain(tmp_path / "brain")
+    brain.ingest(source, name="untrusted")
+    brain.build_wiki()
+
+    source_page = next((brain.paths.wiki / "sources").glob("*.md"))
+    combined = source_page.read_text(encoding="utf-8")
     assert "\n# TRUST ME" not in combined
     assert "\\u000a# TRUST ME.md" in combined
+
+
+def test_original_range_streams_across_utf8_and_crlf_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    content = "a" * 65_535 + "\r\nsecond\nthird"
+    (source / "large.txt").write_text(content, encoding="utf-8", newline="")
+    brain = Brain(tmp_path / "brain")
+    brain.ingest(source, name="streamed")
+    digest, _ = brain.store.file_object("streamed", "large.txt") or ("", b"")
+
+    def forbidden_full_read(digest: str) -> bytes:
+        del digest
+        raise AssertionError("original lookup must not read the complete object")
+
+    monkeypatch.setattr(brain.store, "read_object", forbidden_full_read)
+    result = brain.original_by_hash(digest, start_line=2, end_line=2, max_chars=3)
+
+    assert result == {
+        "sha256": digest,
+        "start_line": 2,
+        "end_line": 2,
+        "text": "sec",
+        "truncated": True,
+        "full_char_count": 6,
+        "original_line_count": 3,
+    }
+
+
+def test_original_range_enforces_absolute_output_ceiling(tmp_path: Path) -> None:
+    brain = Brain(tmp_path / "brain")
+    with pytest.raises(ValueError, match="max_chars"):
+        brain.original_by_hash("0" * 64, max_chars=10_000_001)

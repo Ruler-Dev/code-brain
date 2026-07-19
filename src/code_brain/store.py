@@ -11,10 +11,17 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .config import BrainPaths
-from .models import FileRecord, SearchHit
+from .models import FileRecord, InsightRecord, SearchHit
+from .ontology import (
+    CONTROLLED_VOCABULARY,
+    MAX_INSIGHTS_PER_FILE,
+    decode_evidence,
+    encode_evidence,
+    insight_errors,
+)
 
-SCHEMA_VERSION = "4"
-INDEX_FORMAT_VERSION = "chunks-1:taxonomy-1:fts-2"
+SCHEMA_VERSION = "5"
+INDEX_FORMAT_VERSION = "chunks-2:taxonomy-2:ontology-1:fts-2"
 _IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b")
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
@@ -117,6 +124,17 @@ class BrainStore:
                     indexed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(source_id, relative_path)
                 );
+                CREATE TABLE IF NOT EXISTS insights (
+                    id INTEGER PRIMARY KEY,
+                    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                    axis TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    confidence REAL NOT NULL CHECK(confidence >= 0.0 AND confidence <= 1.0),
+                    evidence_json TEXT NOT NULL,
+                    extractor TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    UNIQUE(file_id, axis, value, extractor, version)
+                );
                 CREATE TABLE IF NOT EXISTS chunks (
                     id INTEGER PRIMARY KEY,
                     file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -131,6 +149,9 @@ class BrainStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_files_language ON files(language);
                 CREATE INDEX IF NOT EXISTS idx_files_sector ON files(sector);
+                CREATE INDEX IF NOT EXISTS idx_insights_axis_value
+                    ON insights(axis, value);
+                CREATE INDEX IF NOT EXISTS idx_insights_file ON insights(file_id);
                 CREATE INDEX IF NOT EXISTS idx_chunks_file ON chunks(file_id);
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_name ON sources(name);
                 """
@@ -360,6 +381,24 @@ class BrainStore:
         if db is None:
             with self.connect() as connection:
                 return self.upsert_file(source_id, record, db=connection)
+        if len(record.insights) > MAX_INSIGHTS_PER_FILE:
+            raise ValueError(f"file contains more than {MAX_INSIGHTS_PER_FILE} ontology insights")
+        observed_insights: set[tuple[str, str, str, str]] = set()
+        for insight in record.insights:
+            errors = insight_errors(insight, line_count=record.line_count)
+            if errors:
+                raise ValueError(
+                    f"invalid insight {insight.axis}:{insight.value}: {', '.join(errors)}"
+                )
+            identity = (
+                insight.axis,
+                insight.value,
+                insight.extractor,
+                insight.version,
+            )
+            if identity in observed_insights:
+                raise ValueError(f"duplicate insight {insight.axis}:{insight.value} for one file")
+            observed_insights.add(identity)
         facets_json = json.dumps(record.facets, separators=(",", ":"))
         prior = db.execute(
             "SELECT id FROM files WHERE source_id = ? AND relative_path = ?",
@@ -403,6 +442,26 @@ class BrainStore:
         ).fetchone()
         assert file_row is not None
         file_id = int(file_row["id"])
+        db.execute("DELETE FROM insights WHERE file_id = ?", (file_id,))
+        db.executemany(
+            """
+            INSERT INTO insights(
+                file_id, axis, value, confidence, evidence_json, extractor, version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                (
+                    file_id,
+                    insight.axis,
+                    insight.value,
+                    insight.confidence,
+                    encode_evidence(insight.evidence),
+                    insight.extractor,
+                    insight.version,
+                )
+                for insight in record.insights
+            ),
+        )
         db.execute("DELETE FROM chunks WHERE file_id = ?", (file_id,))
         for chunk in record.chunks:
             chunk_hash = hashlib.sha256(chunk.text.encode()).hexdigest()
@@ -451,6 +510,7 @@ class BrainStore:
         self,
         query: str,
         *,
+        source: str | None = None,
         language: str | None = None,
         sector: str | None = None,
         facet: str | None = None,
@@ -461,13 +521,16 @@ class BrainStore:
         limit = max(1, min(limit, 100))
         filters: list[str] = []
         parameters: list[object] = []
-        if language:
+        if source is not None:
+            filters.append("s.name = ?")
+            parameters.append(source)
+        if language is not None:
             filters.append("f.language = ?")
             parameters.append(language)
-        if sector:
+        if sector is not None:
             filters.append("f.sector = ?")
             parameters.append(sector)
-        if facet:
+        if facet is not None:
             filters.append("f.facets_json LIKE ?")
             parameters.append(f'%"{facet}"%')
         where = " AND " + " AND ".join(filters) if filters else ""
@@ -490,7 +553,8 @@ class BrainStore:
                     JOIN files f ON f.id = c.file_id
                     JOIN sources s ON s.id = f.source_id
                     WHERE chunks_fts MATCH ? {where}
-                    ORDER BY bm25(chunks_fts), f.relative_path, c.start_line
+                    ORDER BY bm25(chunks_fts), s.name, f.relative_path,
+                             c.start_line, f.content_hash, c.id
                     LIMIT ?
                     """,
                     (expression, *parameters, limit),
@@ -508,7 +572,8 @@ class BrainStore:
                     JOIN files f ON f.id = c.file_id
                     JOIN sources s ON s.id = f.source_id
                     WHERE (c.text LIKE ? OR c.symbol LIKE ?) {where}
-                    ORDER BY f.relative_path, c.start_line
+                    ORDER BY s.name, f.relative_path, c.start_line,
+                             f.content_hash, c.id
                     LIMIT ?
                     """,
                     (like, like, *parameters, limit),
@@ -578,6 +643,77 @@ class BrainStore:
             full_char_count=len(str(row["text"])),
         )
 
+    def insights(
+        self,
+        *,
+        source: str | None = None,
+        relative_path: str | None = None,
+        language: str | None = None,
+        axis: str | None = None,
+        value: str | None = None,
+        min_confidence: float = 0.0,
+        limit: int = 1_000,
+    ) -> list[InsightRecord]:
+        """List persisted, evidence-backed observations with exact-match filters."""
+
+        if not 0.0 <= min_confidence <= 1.0:
+            raise ValueError("min_confidence must be between 0 and 1")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if axis is not None and axis not in CONTROLLED_VOCABULARY:
+            raise ValueError(f"unknown insight axis: {axis}")
+        if axis is not None and value is not None and value not in CONTROLLED_VOCABULARY[axis]:
+            raise ValueError(f"unknown insight value for {axis}: {value}")
+
+        filters = ["i.confidence >= ?"]
+        parameters: list[object] = [min_confidence]
+        for column, candidate in (
+            ("s.name", source),
+            ("f.relative_path", relative_path),
+            ("f.language", language),
+            ("i.axis", axis),
+            ("i.value", value),
+        ):
+            if candidate is not None:
+                filters.append(f"{column} = ?")
+                parameters.append(candidate)
+        where = " AND ".join(filters)
+        with self.connect() as db:
+            rows = db.execute(
+                f"""
+                SELECT i.id AS insight_id, i.file_id, s.name AS source,
+                       s.uri AS source_uri, s.revision AS source_revision,
+                       f.relative_path, f.language, i.axis, i.value,
+                       i.confidence, i.evidence_json, i.extractor, i.version
+                FROM insights i
+                JOIN files f ON f.id = i.file_id
+                JOIN sources s ON s.id = f.source_id
+                WHERE {where}
+                ORDER BY s.name, f.relative_path, i.axis, i.value,
+                         i.confidence DESC, i.id
+                LIMIT ?
+                """,
+                (*parameters, min(limit, 10_000)),
+            ).fetchall()
+        return [
+            InsightRecord(
+                insight_id=int(row["insight_id"]),
+                file_id=int(row["file_id"]),
+                source=str(row["source"]),
+                source_uri=str(row["source_uri"]),
+                source_revision=str(row["source_revision"]),
+                relative_path=str(row["relative_path"]),
+                language=str(row["language"]),
+                axis=str(row["axis"]),
+                value=str(row["value"]),
+                confidence=float(row["confidence"]),
+                evidence=decode_evidence(str(row["evidence_json"])),
+                extractor=str(row["extractor"]),
+                version=str(row["version"]),
+            )
+            for row in rows
+        ]
+
     def file_object(self, source: str, relative_path: str) -> tuple[str, bytes] | None:
         with self.connect() as db:
             row = db.execute(
@@ -597,7 +733,7 @@ class BrainStore:
         with self.connect() as db:
             counts = {
                 table: int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-                for table in ("sources", "files", "chunks")
+                for table in ("sources", "files", "chunks", "insights")
             }
             languages = {
                 str(row["language"]): int(row["count"])
@@ -609,10 +745,17 @@ class BrainStore:
                 str(row["sector"]): int(row["count"])
                 for row in db.execute("SELECT sector, COUNT(*) AS count FROM files GROUP BY sector")
             }
+            insight_axes = {
+                str(row["axis"]): int(row["count"])
+                for row in db.execute(
+                    "SELECT axis, COUNT(*) AS count FROM insights GROUP BY axis ORDER BY axis"
+                )
+            }
         return {
             **counts,
             "languages": languages,
             "sectors": sectors,
+            "insight_axes": insight_axes,
             "fts5": self._fts_available,
             "schema_version": SCHEMA_VERSION,
             "index_version": INDEX_FORMAT_VERSION,
@@ -654,6 +797,41 @@ class BrainStore:
                 """
             ).fetchall()
 
+    def architecture_snapshot(
+        self, source: str | None = None, *, max_files: int | None = None
+    ) -> tuple[Sequence[sqlite3.Row], Sequence[sqlite3.Row]]:
+        """Return source metadata and files from one explicit SQLite read snapshot."""
+
+        if max_files is not None and not 1 <= max_files <= 100_000:
+            raise ValueError("architecture snapshot file limit must be between 1 and 100000")
+        source_filter = "WHERE name = ?" if source is not None else ""
+        file_filter = "WHERE s.name = ?" if source is not None else ""
+        parameters: tuple[object, ...] = (source,) if source is not None else ()
+        limit_clause = "LIMIT ?" if max_files is not None else ""
+        file_parameters = (*parameters, max_files + 1) if max_files is not None else parameters
+        with self.connect() as db:
+            db.execute("BEGIN")
+            sources = db.execute(
+                f"SELECT * FROM sources {source_filter} ORDER BY name",
+                parameters,
+            ).fetchall()
+            files = db.execute(
+                f"""
+                SELECT f.*, s.name AS source_name, s.uri AS source_uri,
+                       s.revision AS source_revision,
+                       (SELECT COUNT(*) FROM chunks c WHERE c.file_id = f.id) AS chunk_count,
+                       (SELECT GROUP_CONCAT(i.value, char(31)) FROM insights i
+                        WHERE i.file_id = f.id AND i.axis = 'artifact-role')
+                           AS artifact_roles
+                FROM files f JOIN sources s ON s.id = f.source_id
+                {file_filter}
+                ORDER BY s.name, f.relative_path
+                {limit_clause}
+                """,
+                file_parameters,
+            ).fetchall()
+        return sources, files
+
     def integrity_rows(self) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
         with self.connect() as db:
             files = db.execute("SELECT id, relative_path, content_hash FROM files").fetchall()
@@ -665,3 +843,40 @@ class BrainStore:
                 """
             ).fetchall()
         return files, chunks
+
+    def insight_integrity_rows(self) -> Sequence[sqlite3.Row]:
+        with self.connect() as db:
+            return db.execute(
+                """
+                SELECT i.*, f.relative_path, f.line_count, f.index_version
+                FROM insights i JOIN files f ON f.id = i.file_id
+                ORDER BY f.relative_path, i.axis, i.value
+                """
+            ).fetchall()
+
+    def files_missing_current_insights(self) -> Sequence[sqlite3.Row]:
+        with self.connect() as db:
+            return db.execute(
+                """
+                SELECT f.id, f.relative_path
+                FROM files f
+                WHERE f.index_version = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM insights i WHERE i.file_id = f.id
+                  )
+                ORDER BY f.relative_path
+                """,
+                (INDEX_FORMAT_VERSION,),
+            ).fetchall()
+
+    def insight_summary_rows(self) -> Sequence[sqlite3.Row]:
+        with self.connect() as db:
+            return db.execute(
+                """
+                SELECT axis, value, COUNT(*) AS count,
+                       AVG(confidence) AS average_confidence
+                FROM insights
+                GROUP BY axis, value
+                ORDER BY axis, value
+                """
+            ).fetchall()

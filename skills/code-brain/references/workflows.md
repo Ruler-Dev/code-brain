@@ -3,11 +3,12 @@
 ## Repository orientation
 
 1. Run `stats` and confirm the expected source exists.
-2. Query the product/component name plus “architecture”, filtered by language
-   when known.
-3. Query entry points, configuration, tests, and documentation separately.
-4. Read exact original ranges only around decisive symbols.
-5. Build a source-cited architecture map; mark inferred edges as inference.
+2. Run `overview SOURCE` for ontology roles, entrypoints, hubs, and graph
+   completeness.
+3. Run `graph --source SOURCE` only within an explicit work budget.
+4. Request a source-scoped `evidence` bundle for the concrete task.
+5. Read exact original ranges only around decisive symbols.
+6. Mark unresolved or omitted edges as uncertainty, never as absence.
 
 ## Analogical implementation
 
@@ -34,6 +35,15 @@ number without those bindings as anecdotal. Rebenchmark in the target runtime.
 
 Run `update`, `lint`, and `wiki` in that order. An update reindexes changed and
 deleted files but does not contact Git remotes.
+
+## Single-file snapshot
+
+Use `ingest-file` with a stable source name and a portable relative path. The
+input must be one regular UTF-8 file. Use `--overwrite` only when intentionally
+replacing the complete prior snapshot for that source name. Never copy a file
+manually into `sources/.uploads`; let Code-Brain stage, validate, activate, and
+roll back the snapshot. A later `update` reads the brain-managed copy rather
+than the original external path, which keeps the source portable.
 
 ## Remote ingest
 

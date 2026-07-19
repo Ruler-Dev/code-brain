@@ -6,6 +6,9 @@ from collections.abc import Iterable
 
 from .models import Chunk
 
+MAX_CHUNK_CHARS = 32_000
+CHUNK_CHAR_OVERLAP = 2_000
+
 _SYMBOL_PATTERNS: dict[str, re.Pattern[str]] = {
     "javascript": re.compile(
         r"^(?:export\s+)?(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)"
@@ -78,6 +81,22 @@ def _generic_symbols(language: str, lines: list[str]) -> list[Chunk]:
     return chunks
 
 
+def _bounded_chunk_parts(chunk: Chunk) -> Iterable[Chunk]:
+    if len(chunk.text) <= MAX_CHUNK_CHARS:
+        yield chunk
+        return
+    step = MAX_CHUNK_CHARS - CHUNK_CHAR_OVERLAP
+    for start in range(0, len(chunk.text), step):
+        text = chunk.text[start : start + MAX_CHUNK_CHARS]
+        if not text:
+            break
+        start_line = chunk.start_line + chunk.text.count("\n", 0, start)
+        end_line = min(chunk.end_line, start_line + max(0, len(text.splitlines()) - 1))
+        yield Chunk(0, chunk.symbol, f"{chunk.kind}-part", start_line, end_line, text)
+        if start + MAX_CHUNK_CHARS >= len(chunk.text):
+            break
+
+
 def chunk_text(text: str, language: str) -> tuple[Chunk, ...]:
     """Create structural and bounded fallback chunks without executing source code."""
 
@@ -90,18 +109,19 @@ def chunk_text(text: str, language: str) -> tuple[Chunk, ...]:
     seen: set[tuple[int, int, str]] = set()
     result: list[Chunk] = []
     for chunk in combined:
-        key = (chunk.start_line, chunk.end_line, chunk.text)
-        if key in seen:
-            continue
-        seen.add(key)
-        result.append(
-            Chunk(
-                ordinal=len(result),
-                symbol=chunk.symbol,
-                kind=chunk.kind,
-                start_line=chunk.start_line,
-                end_line=chunk.end_line,
-                text=chunk.text,
+        for bounded in _bounded_chunk_parts(chunk):
+            key = (bounded.start_line, bounded.end_line, bounded.text)
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(
+                Chunk(
+                    ordinal=len(result),
+                    symbol=bounded.symbol,
+                    kind=bounded.kind,
+                    start_line=bounded.start_line,
+                    end_line=bounded.end_line,
+                    text=bounded.text,
+                )
             )
-        )
     return tuple(result)

@@ -16,7 +16,7 @@
       "timeout_s": 30,
       "max_output_bytes": 4194304,
       "permissions": ["process", "read", "filesystem_read"],
-      "description": "Local read-only Code-Brain retrieval and provenance tools.",
+      "description": "Local read-only Code-Brain retrieval, ontology, graph, overview, and provenance tools.",
       "source": "https://github.com/Ruler-Dev/code-brain"
     },
     {

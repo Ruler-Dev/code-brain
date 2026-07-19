@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#090b18">
+    <title>Code-Brain · Local code memory</title>
+    <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">Skip to workspace</a>
+    <div class="shell">
+      <aside class="rail" aria-label="Code-Brain identity">
+        <a class="brand" href="/" aria-label="Code-Brain home">
+          <img src="/static/logo.svg" width="52" height="52" alt="">
+          <span><strong>Code-Brain</strong><small>Local code memory</small></span>
+        </a>
+        <div class="privacy-card">
+          <span class="status-dot" aria-hidden="true"></span>
+          <div><strong>Loopback only</strong><span>Data stays on this machine.</span></div>
+        </div>
+        <nav aria-label="Workspace sections">
+          <a href="#search">Search memory</a>
+          <a href="#add-source">Add source</a>
+          <a href="#sources">Source library</a>
+        </nav>
+        <p class="rail-note">Git work runs through the sandboxed inner harness. The UI never accepts shell commands.</p>
+      </aside>
+
+      <main id="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Evidence-bound retrieval</p>
+            <h1>Your code, indexed with provenance.</h1>
+          </div>
+          <button class="quiet-button" id="refresh-button" type="button">Refresh</button>
+        </header>
+
+        <section class="stats-grid" aria-label="Memory statistics">
+          <article class="stat-card"><span>Sources</span><strong id="stat-sources">—</strong></article>
+          <article class="stat-card"><span>Files</span><strong id="stat-files">—</strong></article>
+          <article class="stat-card"><span>Chunks</span><strong id="stat-chunks">—</strong></article>
+          <article class="stat-card"><span>Languages</span><strong id="stat-languages">—</strong></article>
+        </section>
+
+        <section class="panel search-panel" id="search" aria-labelledby="search-heading">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Retrieve</p><h2 id="search-heading">Search code memory</h2></div>
+            <span class="key-hint" aria-hidden="true">⌘ / Ctrl + K</span>
+          </div>
+          <form id="query-form" class="query-form">
+            <label class="sr-only" for="query-input">Search concepts, APIs, patterns, or symbols</label>
+            <div class="query-row">
+              <input id="query-input" name="q" type="search" autocomplete="off" required maxlength="500" placeholder="Search concepts, APIs, patterns, or symbols…">
+              <button class="primary-button" type="submit">Search</button>
+            </div>
+            <details class="filters">
+              <summary>Refine results</summary>
+              <div class="filter-grid">
+                <label>Source<input id="query-source" name="source" placeholder="project-name"></label>
+                <label>Language<input id="query-language" name="language" placeholder="python"></label>
+                <label>Sector<input id="query-sector" name="sector" placeholder="web"></label>
+                <label>Facet<input id="query-facet" name="facet" placeholder="testing"></label>
+                <label>Result limit<input id="query-limit" name="limit" type="number" min="1" max="20" value="8"></label>
+              </div>
+            </details>
+          </form>
+          <p id="query-status" class="status-message" role="status" aria-live="polite">Enter a query to retrieve bounded, citable excerpts.</p>
+          <div id="query-results" class="result-list"></div>
+        </section>
+
+        <section class="panel" id="add-source" aria-labelledby="add-heading">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Ingest</p><h2 id="add-heading">Add trusted source material</h2></div>
+          </div>
+          <div class="ingest-grid">
+            <form id="upload-form" class="source-form">
+              <div class="form-title"><span class="form-icon" aria-hidden="true">↑</span><div><h3>Upload one file</h3><p>UTF-8 text only. No archives are extracted.</p></div></div>
+              <label>Source name <span>(optional)</span><input id="upload-name" name="name" maxlength="200" placeholder="frontend-patterns"></label>
+              <label class="file-picker">File<input id="upload-file" name="file" type="file" required><span id="upload-file-label">Choose a text or code file</span></label>
+              <button class="secondary-button" type="submit">Index file</button>
+              <p id="upload-status" class="status-message" role="status" aria-live="polite"></p>
+            </form>
+
+            <form id="git-form" class="source-form">
+              <div class="form-title"><span class="form-icon" aria-hidden="true">↗</span><div><h3>Clone a Git repository</h3><p>Clone runs in the sandboxed Bash worker.</p></div></div>
+              <label>Repository URL<input id="git-url" name="url" type="url" required maxlength="2048" placeholder="https://github.com/org/repository.git"></label>
+              <div class="two-columns">
+                <label>Destination<input id="git-destination" name="destination" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._-]*" placeholder="repository"></label>
+                <label>Git ref<input id="git-ref" name="ref" required maxlength="200" value="main"></label>
+              </div>
+              <label>Source name <span>(optional)</span><input id="git-name" name="name" maxlength="200" placeholder="repository-main"></label>
+              <button class="secondary-button" type="submit">Clone and index</button>
+              <p id="git-status" class="status-message" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel" id="sources" aria-labelledby="sources-heading">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Library</p><h2 id="sources-heading">Indexed sources</h2></div>
+            <span id="sources-count" class="badge">0 sources</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Revision</th><th scope="col">Updated</th></tr></thead>
+              <tbody id="sources-body"><tr><td colspan="4" class="empty-cell">No indexed sources yet.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+        <footer>Code-Brain is a local-first memory layer. Never expose this server to a network.</footer>
+      </main>
+    </div>
+  </body>
+</html>

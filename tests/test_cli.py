@@ -17,7 +17,7 @@ def test_cli_round_trip(tmp_path: Path, capsys) -> None:  # type: ignore[no-unty
     assert main(["ingest", "--brain", str(brain), str(source), "--name", "demo"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["indexed"] == 1
-    assert main(["query", "--brain", str(brain), "hello", "--json"]) == 0
+    assert main(["query", "--brain", str(brain), "hello", "--source", "demo", "--json"]) == 0
     hits = json.loads(capsys.readouterr().out)
     assert hits[0]["citation"].startswith("demo:hello.py:L")
     digest = hits[0]["content_hash"]
@@ -27,6 +27,24 @@ def test_cli_round_trip(tmp_path: Path, capsys) -> None:  # type: ignore[no-unty
     assert immutable["text"] == "def gree"
     assert immutable["truncated"] is True
     assert immutable["end_line"] == 1
+
+    assert main(["evidence", "--brain", str(brain), "hello", "--source", "demo"]) == 0
+    evidence = json.loads(capsys.readouterr().out)
+    assert evidence["hits"][0]["source"] == "demo"
+
+    assert main(["graph", "--brain", str(brain), "--source", "demo"]) == 0
+    graph = json.loads(capsys.readouterr().out)
+    assert graph["node_count"] == 1
+
+    assert main(["overview", "--brain", str(brain), "demo"]) == 0
+    overview = json.loads(capsys.readouterr().out)
+    assert overview["files"] == 1
+
+    assert main(["insights", "--brain", str(brain), "--source", "demo"]) == 0
+    assert json.loads(capsys.readouterr().out)
+
+    assert main(["vocabulary", "--brain", str(brain)]) == 0
+    assert "artifact-role" in json.loads(capsys.readouterr().out)
 
 
 def test_cli_object_rejects_out_of_range_lines(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
